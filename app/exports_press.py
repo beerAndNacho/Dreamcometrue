@@ -15,6 +15,7 @@ from . import providers as p
 HOST='www.korea.kr'
 LIST='https://'+HOST+'/briefing/pressReleaseList.do'
 VIEW='https://'+HOST+'/briefing/pressReleaseView.do?newsId='
+MOBILE_VIEW='https://m.korea.kr/briefing/pressReleaseView.do?newsId='
 IDENTITY='KCS:whole-month:daily-average-exports:USD100M:press-v1'
 # Verified government article locators, not hard-coded market observations.
 SEEDS=('156787472','156783871','156776326')
@@ -105,6 +106,15 @@ def parse_release(body,ident,asof):
 def has_history(rows,asof,n=37):
     periods={r['date'] for r in rows}
     return all(str(month_before(asof,i)) in periods for i in range(1,n+1))
+def fetch_public(client,url,deadline,params=None):
+    remaining=deadline-time.monotonic()
+    if remaining<=0:raise p.DataError('공개자료 수집 시간 제한')
+    # Optional public sources must not hold up the main collection with retries.
+    # Use the mobile text page for press releases.
+    r=client.get(url,params=params,timeout=min(8.0,remaining))
+    if r.status_code!=200 or len(r.content)>4_000_000:
+        raise p.DataError('공개자료 응답 오류')
+    return r.text
 def collect_exports(client,asof,full=False):
     from . import kr_market as km
     key='timing:exports:auto'
@@ -116,20 +126,24 @@ def collect_exports(client,asof,full=False):
     known={r.get('source') for r in old}
     # Search only a bounded number of public pages. Do not assume a query filter
     # is honored. A short/duplicate page stops scanning, missing months stay missing.
-    seen=set();failed=0;parsed=0
+    seen=set();failed=0;parsed=0;deadline=time.monotonic()+(45 if full else 20)
     for idx in range(1,13 if full else 6):
         try:
-            res=p.get(client,LIST,{'repCode':'B00003','pageIndex':idx,'srchWord':'수출입'})
-            page=Page(res.text)
+            res=fetch_public(client,LIST,deadline,{'repCode':'B00003','pageIndex':idx,'srchWord':'수출입'})
+            page=Page(res)
             signature=tuple(sorted(set(v for a,t in page.links if (v:=article_id(a)))))
             if not signature or signature in seen:break
-            seen.add(signature);candidates.update(discover(res.text,asof))
+            seen.add(signature);candidates.update(discover(res,asof))
         except Exception:failed+=1;break
         time.sleep(.3)
-    for ident,month in sorted(candidates.items(),key=lambda v:v[1] or date.min,reverse=True)[:30]:
+    # Latest verified seeds first, then discovered whole-month articles.
+    ordered=list(SEEDS)+[i for i,d in sorted(candidates.items(),key=lambda v:v[1] or date.min,reverse=True) if i not in SEEDS]
+    for ident in ordered[:30 if full else 12]:
+        if time.monotonic()>=deadline:break
+        month=candidates[ident]
         if VIEW+ident in known:continue
         try:
-            result=parse_release(p.get(client,VIEW+ident).text,ident,asof)
+            result=parse_release(fetch_public(client,MOBILE_VIEW+ident,deadline),ident,asof)
             if month and result[-1]['date']!=str(month):raise ValueError('list title mismatch')
             for row in result:
                 prev=by.get(row['date'])

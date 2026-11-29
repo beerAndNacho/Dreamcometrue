@@ -70,7 +70,7 @@ def collect(reserved=False, full=True):
                 # Supplemental timing inputs share the configured ECOS key.
                 try:
                     from .timing_sources import collect_aux
-                    collect_aux(client,cfg,end)
+                    collect_aux(client,cfg,end,full=full)
                 except Exception:
                     logging.getLogger(__name__).warning('Timing input collection failed; macro data preserved')
             if cfg.get('KIS_APP_KEY') and cfg.get('KIS_APP_SECRET'):

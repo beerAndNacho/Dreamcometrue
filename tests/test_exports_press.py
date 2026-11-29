@@ -22,3 +22,18 @@ def test_list_and_history():
     assert title_month('’25년 12월 및 연간 수출입 현황 [잠정치]')==date(2025,12,1)
     assert has_history([{'date':str(month_before(D,i))} for i in range(1,38)],D)
     assert not has_history([{'date':str(month_before(D,i))} for i in range(1,37)],D)
+
+def test_public_request_bounded_and_errors(monkeypatch):
+    from app.exports_press import fetch_public
+    from app import exports_press as p
+    import httpx
+    monkeypatch.setattr(p.time,'monotonic',lambda:100)
+    calls=[]
+    def response(req):
+        calls.append(req);return httpx.Response(503)
+    with httpx.Client(transport=httpx.MockTransport(response)) as c:
+        with pytest.raises(Exception):fetch_public(c,p.MOBILE_VIEW+'156787472',103)
+        assert len(calls)==1
+        assert calls[0].extensions['timeout']['read']==3
+        with pytest.raises(Exception):fetch_public(c,p.MOBILE_VIEW+'156787472',100)
+        assert len(calls)==1

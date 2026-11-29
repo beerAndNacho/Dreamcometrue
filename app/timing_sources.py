@@ -44,23 +44,29 @@ def valid_name(kind,stat,item,unit):
     if kind=='m2':
         return 'm2' in s and '평잔' in s and '원계열' in s and i in ('m2','m2평잔','m2평잔원계열','광의통화m2','광의통화m2평잔원계열') and u=='십억원'
     if kind=='gdp':
-        return 'gdp' in s and '원계열' in s and '명목' in s and i in ('국내총생산','국내총생산gdp','gdp') and u=='십억원'
+        return ('gdp' in s or '국내총생산' in s) and '원계열' in s and '명목' in s and i in ('국내총생산','국내총생산gdp','gdp') and u=='십억원'
     if kind=='market_cap':
         return ('주식' in s or '증권' in s) and '시가총액' in i and ('kospi' in i or '유가증권' in i or '코스피' in i) and 'kosdaq' not in i and '코스닥' not in i and u in ('억원','십억원')
     return False
-def find_nsi(client,key,asof):
-    tables=pages(client,key,'StatisticTableList')
+def find_spec(client,key,asof,kind,tables=None):
+    if tables is None:tables=pages(client,key,'StatisticTableList')
     found=set()
+    freq={'nsi':'D','m2':'M','gdp':'Q','market_cap':'D'}[kind]
+    max_age={'nsi':14,'m2':105,'gdp':190,'market_cap':14}[kind]
     for t in tables:
         code=str(t.get('STAT_CODE') or '')
-        if not re.fullmatch(r'[0-9A-Z]+',code) or '뉴스심리지수' not in norm(t.get('STAT_NAME')) or t.get('SRCH_YN')=='N':continue
+        name=norm(t.get('STAT_NAME'))
+        candidate={'nsi':'뉴스심리지수' in name,'m2':'m2' in name and '평잔' in name and '원계열' in name,'gdp':('gdp' in name or '국내총생산' in name) and '명목' in name and '원계열' in name,'market_cap':'주식' in name or '증권' in name}[kind]
+        if not re.fullmatch(r'[0-9A-Z]+',code) or not candidate or t.get('SRCH_YN')=='N' or any(x in name for x in ('구지표','구계열','폐지','구편제')):continue
         for item in pages(client,key,'StatisticItemList',code):
-            if item.get('CYCLE')!='D' or not valid_name('nsi',t.get('STAT_NAME'),item.get('ITEM_NAME'),item.get('UNIT_NAME')):continue
-            try:end=date_of(item.get('END_TIME'),'D')
+            if item.get('CYCLE')!=freq or not valid_name(kind,t.get('STAT_NAME'),item.get('ITEM_NAME'),item.get('UNIT_NAME')):continue
+            # Parent/child dimensions cannot be safely fetched as a single item.
+            if item.get('P_ITEM_CODE') not in (None,'','*'):continue
+            try:end=date_of(item.get('END_TIME'),freq)
             except ValueError:continue
             ic=str(item.get('ITEM_CODE') or '')
-            if 0<=(asof-end).days<=14 and re.fullmatch(r'[0-9A-Za-z*]+',ic):found.add((code,ic,'D'))
-    if len(found)!=1:raise p.DataError('현행 일별 뉴스심리지수 항목 단일 식별 실패')
+            if 0<=(asof-end).days<=max_age and re.fullmatch(r'[0-9A-Za-z*]+',ic):found.add((code,ic,freq))
+    if len(found)!=1:raise p.DataError('현행 ECOS 통계 항목 단일 식별 실패: '+kind)
     return next(iter(found))
 def normalize_rows(kind,spec,rows,asof,start):
     code,item,freq=spec;out={};units=set()
@@ -83,23 +89,35 @@ def normalize_rows(kind,spec,rows,asof,start):
     elif freq=='Q':out={d:v for d,v in out.items() if month_before(d,-3)<=asof}
     if not out:raise p.DataError('완료된 관측기간 없음')
     return [{'date':str(d),'value':v,'identity':code+':'+item+':'+freq,'origin':'ecos'} for d,v in sorted(out.items())]
-def collect_aux(client,cfg,asof):
+def collect_aux(client,cfg,asof,full=True):
     from . import kr_market as km
     from .exports_press import collect_exports
     key=cfg.get('ECOS_API_KEY','').strip()
+    tables=None
     for kind in ('nsi','m2','gdp','market_cap'):
         cache='timing:'+kind
         try:
             if not key or key=='sample':raise p.NotConfigured('ECOS 실제 인증키 필요')
-            spec=find_nsi(client,key,asof) if kind=='nsi' else CANDIDATES[kind]
             start=asof-timedelta(days=90) if kind=='nsi' else month_before(asof,72)
-            code,item,freq=spec
-            rows=pages(client,key,'StatisticSearch',f'{code}/{freq}/{request_period(start,freq)}/{request_period(asof,freq)}/{item}')
-            km.store(cache,normalize_rows(kind,spec,rows,asof,start),merge=False)
+            def fetch(spec):
+                code,item,freq=spec
+                rows=pages(client,key,'StatisticSearch',f'{code}/{freq}/{request_period(start,freq)}/{request_period(asof,freq)}/{item}')
+                parsed=normalize_rows(kind,spec,rows,asof,start)
+                if (asof-date.fromisoformat(parsed[-1]['date'])).days>SPECS[kind][3]:
+                    raise p.DataError('ECOS 계열 최신 관측값 부족')
+                return parsed
+            parsed=None
+            if kind in CANDIDATES:
+                try:parsed=fetch(CANDIDATES[kind])
+                except (p.DataError,ValueError):pass
+            if parsed is None:
+                if tables is None:tables=pages(client,key,'StatisticTableList')
+                parsed=fetch(find_spec(client,key,asof,kind,tables))
+            km.store(cache,parsed,merge=False)
         except Exception as e:
             message=str(e) if isinstance(e,(p.NotConfigured,p.DataError)) else type(e).__name__
             km.store(cache,error=message)
-    try:collect_exports(client,asof,full=True)
+    try:collect_exports(client,asof,full=full)
     except Exception:
         logging.getLogger(__name__).warning('Public exports collection failed; previous data preserved')
 def parse_exports(content,asof):
@@ -146,6 +164,7 @@ def read_aux(asof,demo=DEMO):
                     except (TypeError,ValueError,KeyError):rows=[]
         latest=rows[-1][0] if rows else None
         good=bool(latest and 0<=(asof-latest).days<=max_age)
+        if kind=='exports' and not demo and asof.day>10 and latest!=month_before(asof,1):good=False
         aux[kind]=rows if good else []
         status[kind]={'name':name,'unit':unit,'state':obj['state'],'fresh':good,'period':str(latest) if latest else None,'count':len(rows),'identity':identity,'message':obj['message'],'source':(obj['rows'][-1].get('source',url) if not demo and kind=='exports' and origin=='customs_press' and rows else url),'origin':'demo' if demo else origin}
     return aux,status
