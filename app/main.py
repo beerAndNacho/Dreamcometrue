@@ -32,6 +32,7 @@ from .briefing import build_briefing, save_daily_snapshot
 from .guide import explain
 from .manual import router as manual_router
 from .signal_validation import validation as signal_validation
+from .timing_sources import parse_exports
 from typing import Literal
 
 @asynccontextmanager
@@ -113,6 +114,23 @@ def dashboard():
 def validate_signals(horizon:int=Query(30),days:int=Query(3650,ge=120,le=3650)):
     if horizon not in (30,90):raise HTTPException(422,'30 또는 90일만 지원')
     return signal_validation(today(),DEMO,horizon,days)
+
+class TimingExports(BaseModel):
+    csv:str=Field(min_length=1,max_length=100_000)
+    confirmed:bool=False
+
+@app.post('/api/timing/exports',dependencies=[Depends(require_write)])
+def import_timing_exports(req:TimingExports):
+    if DEMO:raise HTTPException(409,'데모에서는 실제 자료를 등록하지 않습니다.')
+    if not req.confirmed:raise HTTPException(400,'공식 월간 일평균 수출액 및 단위 확인 필요')
+    if not LOCK.acquire(blocking=False):raise HTTPException(409,'수집 중입니다.')
+    try:
+        try:rows=parse_exports(req.csv,today())
+        except (ValueError,TypeError,KeyError,csv.Error):raise HTTPException(422,'CSV 헤더·완료 월·양수 수출액·중복 확인') from None
+        from .kr_market import store
+        store('timing:exports',rows)
+        return {'count':len(rows),'origin':'manual_official'}
+    finally:LOCK.release()
 
 @app.get('/api/guide')
 def guide():
