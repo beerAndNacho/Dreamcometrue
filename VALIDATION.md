@@ -1,5 +1,9 @@
 # Macro Invest 검증 기록
 
+## 매매 검토 개발
+
+- 신규 HP·비율·누락 테스트 작성. ECOS 후보 코드 실제 응답 및 신규 CI 미확인. 수출 자동 수집 미지원. 매매 규칙의 예측력 미검증.
+
 ## 5.2 개발 검증
 
 - 5.1.0 main c730b7a: Python 3.11/3.12 및 Chromium 전체 검사 성공(run 46104862618). https://github.com/beerAndNacho/Dreamcometrue/actions/runs/46104862618

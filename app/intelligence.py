@@ -135,6 +135,17 @@ def _facts(period,code,busy):
                     entry=evidence_entry(x['id'],code+' '+x['name'],x['value'],x['unit'],x['period'],x['sources'][0])
                     entry['sources']=x['sources'];entry['note']=x['note'];entry['components']=[]
                     records.append(entry)
+        timing=d['entry_exit']
+        for x in timing['checks']:
+            if x['value'] is None:missing.append(x['name']+' 매매 검토 자료 부족');continue
+            entry=evidence_entry('timing_'+x['id'],x['name'],x['value'],x['unit'],x['period'],x['source'])
+            entry['note']=str(x['state'])+' · '+str(x['detail'])
+            records.append(entry)
+        for i,x in enumerate(timing['valuation']):
+            if x['gap_pct'] is None:missing.append(x['name']+' 비교 자료 부족');continue
+            entry=evidence_entry('timing_ratio_'+str(i),x['name']+' 역사적 중앙값 대비 괴리',x['gap_pct'],'%',x['period'],'https://ecos.bok.or.kr/')
+            entry['note']='탐색적 참고비율 · 비교 '+str(x['samples'])+'개 · 적정가 아님'
+            records.append(entry)
         ratio=d['semiconductor']['ratio']
         if ratio['value'] is not None:
             entry=evidence_entry(ratio['id'],ratio['name'],ratio['value'],ratio['unit'],ratio['period'],ratio['sources'][0])

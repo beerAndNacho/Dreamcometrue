@@ -12,7 +12,7 @@ def compact(d):
             'indicators':{x['id']:{k:x.get(k) for k in ('value','period','fresh','source_identity')} for x in d['indicators']},
             'model':{k:d['model'].get(k) for k in ('score','allocation')},
             'phases':{k:v['phase'] for k,v in d['cycles'].items()},
-            'market_diagnosis':d.get('market_diagnosis')}
+            'market_diagnosis':d.get('market_diagnosis'),'entry_exit':d.get('entry_exit')}
 
 def save_daily_snapshot(day,d):
     if d['busy'] or str(day)!=d['asof']: return
