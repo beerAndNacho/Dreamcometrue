@@ -37,6 +37,9 @@ def build_dashboard(asof, busy=False):
     aux,timing_status=read_aux(asof,DEMO)
     timing=evaluate_timing(asof,usable,aux,busy)
     timing['sources']=timing_status
+    for check in timing['checks']:
+        if check['id']=='exports':
+            source=timing_status['exports'];check['source']=source['source'];check['detail']+=' · '+source['origin']
     cycles={s.id:cycle_fresh(s.id,usable[s.id],asof) for s in SERIES if s.group=='경기선행'}
     model=risk(usable,asof,cycles['cli_us']['phase'])
     if busy:

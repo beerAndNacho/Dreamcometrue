@@ -85,6 +85,7 @@ def normalize_rows(kind,spec,rows,asof,start):
     return [{'date':str(d),'value':v,'identity':code+':'+item+':'+freq,'origin':'ecos'} for d,v in sorted(out.items())]
 def collect_aux(client,cfg,asof):
     from . import kr_market as km
+    from .exports_press import collect_exports
     key=cfg.get('ECOS_API_KEY','').strip()
     for kind in ('nsi','m2','gdp','market_cap'):
         cache='timing:'+kind
@@ -98,6 +99,9 @@ def collect_aux(client,cfg,asof):
         except Exception as e:
             message=str(e) if isinstance(e,(p.NotConfigured,p.DataError)) else type(e).__name__
             km.store(cache,error=message)
+    try:collect_exports(client,asof,full=True)
+    except Exception:
+        logging.getLogger(__name__).warning('Public exports collection failed; previous data preserved')
 def parse_exports(content,asof):
     reader=csv.DictReader(io.StringIO(content.lstrip('\ufeff')))
     if reader.fieldnames!=['date','daily_exports_usd_100m']:raise ValueError('CSV header')
@@ -122,9 +126,18 @@ def read_aux(asof,demo=DEMO):
             obj={'state':'demo','message':'가상 자료','updated':None};identity='demo'
         else:
             obj=km.cached('timing:'+kind);rows=[];identity=None
+            origin='manual_official' if kind=='exports' else 'ecos'
+            if kind=='exports':
+                from .exports_press import IDENTITY,has_history,VIEW
+                auto=km.cached('timing:exports:auto')
+                raw=auto['rows']
+                valid_auto=auto['state']=='ok' and bool(raw) and all(x.get('identity')==IDENTITY and x.get('origin')=='customs_press' and str(x.get('source','')).startswith(VIEW) for x in raw)
+                manual_current=obj['state']=='ok' and bool(obj['rows']) and obj['rows'][-1]['date']>=str(month_before(asof,1))
+                if valid_auto and (has_history(raw,asof) or not manual_current):
+                    obj=auto;origin='customs_press'
             if obj['state']=='ok':
                 raw=obj['rows'];identities={x.get('identity') for x in raw}
-                expected_origin='manual_official' if kind=='exports' else 'ecos'
+                expected_origin=origin
                 if len(identities)==1 and None not in identities and all(x.get('origin')==expected_origin for x in raw):
                     try:
                         rows=[(date.fromisoformat(x['date']),x['value']) for x in raw]
@@ -134,5 +147,5 @@ def read_aux(asof,demo=DEMO):
         latest=rows[-1][0] if rows else None
         good=bool(latest and 0<=(asof-latest).days<=max_age)
         aux[kind]=rows if good else []
-        status[kind]={'name':name,'unit':unit,'state':obj['state'],'fresh':good,'period':str(latest) if latest else None,'count':len(rows),'identity':identity,'message':obj['message'],'source':url,'origin':'demo' if demo else 'manual_official' if kind=='exports' else 'ecos'}
+        status[kind]={'name':name,'unit':unit,'state':obj['state'],'fresh':good,'period':str(latest) if latest else None,'count':len(rows),'identity':identity,'message':obj['message'],'source':(obj['rows'][-1].get('source',url) if not demo and kind=='exports' and origin=='customs_press' and rows else url),'origin':'demo' if demo else origin}
     return aux,status

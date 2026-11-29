@@ -143,7 +143,7 @@ def _facts(period,code,busy):
             records.append(entry)
         for i,x in enumerate(timing['valuation']):
             if x['gap_pct'] is None:missing.append(x['name']+' 비교 자료 부족');continue
-            entry=evidence_entry('timing_ratio_'+str(i),x['name']+' 역사적 중앙값 대비 괴리',x['gap_pct'],'%',x['period'],'https://ecos.bok.or.kr/')
+            entry=evidence_entry('timing_ratio_'+str(i),x['name']+' 역사적 중앙값 대비 괴리',x['gap_pct'],'%',x['period'],timing['sources']['exports']['source'] if i==0 else 'https://ecos.bok.or.kr/')
             entry['note']='탐색적 참고비율 · 비교 '+str(x['samples'])+'개 · 적정가 아님'
             records.append(entry)
         ratio=d['semiconductor']['ratio']

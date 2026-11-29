@@ -102,7 +102,7 @@ def evaluate(asof,usable,aux,busy=False):
         ed,v=ex[-1];old=em.get(month_before(ed,12))
         if number(old) and old>0 and month_before(ed,-1)<=asof:
             ey=(v/old-1)*100;ep=str(ed)
-    checks.append({'id':'exports','name':'일평균 전체 수출 전년비','value':round(ey,4) if ey is not None else None,'unit':'% YoY','period':ep,'state':'판단 보류' if ey is None else '개선' if ey>0 else '악화' if ey<0 else '중립','detail':'산업통상부 공식 조업일수 보정 월간 통관 수출 (사용자 확인 등록 자료). 총액/달력 일수 대체 금지.','source':SPECS['exports'][4]})
+    checks.append({'id':'exports','name':'일평균 전체 수출 전년비','value':round(ey,4) if ey is not None else None,'unit':'% YoY','period':ep,'state':'판단 보류' if ey is None else '개선' if ey>0 else '악화' if ey<0 else '중립','detail':'공식 조업일수 보정 월간 통관 수출. 총액/달력 일수 대체 금지.','source':SPECS['exports'][4]})
     price=macro('kospi',7,True);hp=hp_signal(price)
     checks.append({'id':'hp','name':'코스피 HP 추세 괴리','value':hp['value'] if hp else None,'unit':'%','period':hp['period'] if hp else None,'state':hp['state'] if hp else '판단 보류','detail':('직전 독립 추세 괴리 '+str(hp['previous'])+'% · ' if hp else '')+'120개 저장 관측, 로그가격, lambda=1600, ±3% 탐색 기준. 후행·끝점 오차 가능.','source':'https://ecos.bok.or.kr/'})
     cap=dict(extra('market_cap'));money=dict(extra('m2'));gdp=dict(extra('gdp'));px=monthly_close(price,asof)
